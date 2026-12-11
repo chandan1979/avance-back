@@ -14,16 +14,19 @@ from __future__ import annotations
 
 import csv
 import io
+import zlib
 from io import BytesIO
 from openpyxl import load_workbook
 from datetime import UTC, datetime, date
 from typing import Any, Optional
 from pathlib import Path, PureWindowsPath
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.configurations.settings import Settings
 from app.dbmodels.calling_batches import CallingBatch
+from app.dbmodels.leads import Lead
 from app.schemas.customer import CustomerCreate
 from app.schemas.lead import LeadCreate
 from app.schemas.upload import UploadResponse, UploadSummary
@@ -119,14 +122,76 @@ class UploadService:
             "STOPPED",
         )
 
+    async def _ensure_filename_available_for_project(
+        self, filename: str, property_project_id: Optional[int]
+    ) -> None:
+        """Reject an active batch with the same filename in the same project.
+
+        The source path contains date and batch folders, so comparison uses its
+        trailing filename. A transaction-scoped advisory lock serializes two
+        concurrent uploads of the same project/filename until the first upload
+        commits or rolls back.
+        """
+        if property_project_id is None:
+            return
+
+        normalized_filename = filename.strip().casefold()
+        # Serialize every upload for a project. Besides protecting this filename
+        # check, the same lock makes the later project/customer lead check safe
+        # against concurrent files for this project.
+        lock_key = zlib.crc32(f"project-upload:{property_project_id}".encode("utf-8"))
+        await self.db.execute(select(func.pg_advisory_xact_lock(lock_key)))
+
+        result = await self.db.execute(
+            select(CallingBatch.source_file).where(
+                CallingBatch.property_project_id == property_project_id,
+                CallingBatch.deleted_at.is_(None),
+            )
+        )
+        duplicate_found = any(
+            extract_file_name(source_file).casefold() == normalized_filename
+            for source_file in result.scalars()
+        )
+        if duplicate_found:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=UploadMessages.DUPLICATE_FILE_FOR_PROJECT.format(
+                    file_name=filename
+                ),
+            )
+
+    async def _customer_has_project_lead(
+        self, customer_id: str, property_project_id: Optional[int]
+    ) -> bool:
+        """Return whether the customer already has an active lead for the project."""
+        if property_project_id is None:
+            return False
+        existing_lead_id = await self.db.scalar(
+            select(Lead.lead_id)
+            .join(CallingBatch, CallingBatch.batch_id == Lead.calling_batch_id)
+            .where(
+                Lead.customer_id == customer_id,
+                Lead.deleted_at.is_(None),
+                CallingBatch.property_project_id == property_project_id,
+                CallingBatch.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+        return existing_lead_id is not None
+
     async def _resolve_gender_id(self, raw_gender: Optional[str]) -> Optional[int]:
         """Resolve a ``GENDER`` lookup id, returning ``None`` when blank."""
         code = clean_str(raw_gender)
         if not code:
             return None
-        return await resolve_lookup_id(
-            self.db, LookupConstants.GENDER, code, required=False
-        )
+        try:
+            return await resolve_lookup_id(
+                self.db, LookupConstants.GENDER, code, required=True
+            )
+        except ValueError as exc:
+            raise ValueError(
+                UploadMessages.INVALID_GENDER.format(value=code)
+            ) from exc
 
     def _row_to_customer_payload(
         self, row: dict[str, Any], batch_id: int, gender_id: Optional[int]
@@ -303,6 +368,10 @@ class UploadService:
             if property_project_id is not None:
                 property_project_id = await resolve_active_property_project_id(self.db, property_project_id)
 
+            await self._ensure_filename_available_for_project(
+                filename, property_project_id
+            )
+
             text = await self._read_csv(file)
             reader = csv.DictReader(io.StringIO(text))
             header = reader.fieldnames or []
@@ -319,6 +388,7 @@ class UploadService:
             total_rows = 0
             imported = 0
             leads_created = 0
+            skipped_duplicates = 0
             error_count = 0
 
             for row_number, raw_row in enumerate(reader, start=2):
@@ -337,18 +407,24 @@ class UploadService:
                     payload = self._row_to_customer_payload(row, batch_id, gender_id)
 
                     async with self.db.begin_nested():
-                        customer = await self.customer_service.get_or_create_customer(
+                        customer_result = await self.customer_service.get_or_create_customer(
                             payload, actor_user_id=actor_user_id
                         )
-                        await self.lead_service.create_lead(
-                            LeadCreate(
-                                customer_id=customer.customer_id,
-                                calling_batch_id=batch_id,
-                            ),
-                            actor_user_id=actor_user_id,
-                        )
-                    imported += 1
-                    leads_created += 1
+                        customer = customer_result.customer
+                        if await self._customer_has_project_lead(
+                            customer.customer_id, property_project_id
+                        ):
+                            skipped_duplicates += 1
+                        else:
+                            await self.lead_service.create_lead(
+                                LeadCreate(
+                                    customer_id=customer.customer_id,
+                                    calling_batch_id=batch_id,
+                                ),
+                                actor_user_id=actor_user_id,
+                            )
+                            imported += 1
+                            leads_created += 1
                 except ValueError as exc:
                     await self.customer_service.create_customer_error(
                         batch_id=batch_id,
@@ -372,10 +448,11 @@ class UploadService:
                     error_count += 1
 
             # Stamp the per-file counters on the batch row itself so listing and
-            # single-batch fetch return them (total = valid + error).
+            # single-batch fetch return them (total = valid + error + skipped).
             batch.total_records = total_rows
             batch.valid_records = imported
             batch.error_records = error_count
+            batch.skipped_records = skipped_duplicates
 
             # If all records are errors (no valid records), set batch status to STOPPED
             if imported == 0 and total_rows > 0:
@@ -393,7 +470,8 @@ class UploadService:
                 details=(
                     f"CSV import {filename} into batch {batch_id}: "
                     f"total_rows={total_rows}, imported={imported}, "
-                    f"leads_created={leads_created}, errors={error_count}"
+                    f"leads_created={leads_created}, "
+                    f"skipped_duplicates={skipped_duplicates}, errors={error_count}"
                 ),
             )
 
@@ -420,11 +498,12 @@ class UploadService:
 
             logger.info(
                 "CSV upload completed batch_id=%s total_rows=%d imported=%d "
-                "leads_created=%d errors=%d",
+                "leads_created=%d skipped_duplicates=%d errors=%d",
                 batch_id,
                 total_rows,
                 imported,
                 leads_created,
+                skipped_duplicates,
                 error_count,
             )
 
@@ -434,6 +513,7 @@ class UploadService:
                     total_rows=total_rows,
                     imported=imported,
                     leads_created=leads_created,
+                    skipped_duplicates=skipped_duplicates,
                     errors=error_count,
                 ),
                 error_records=error_records,

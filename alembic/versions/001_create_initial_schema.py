@@ -107,6 +107,7 @@ def upgrade() -> None:
         sa.Column("total_records", sa.Integer(), nullable=True),
         sa.Column("valid_records", sa.Integer(), nullable=True),
         sa.Column("error_records", sa.Integer(), nullable=True),
+        sa.Column("skipped_records", sa.Integer(), nullable=False, server_default=sa.text("0")),
         *audit_columns(),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),

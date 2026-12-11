@@ -28,6 +28,7 @@ class UploadMessages:
     CSV_MISSING_COLUMNS = "CSV file is missing required columns: {columns}"
     CSV_INVALID_ENCODING = "CSV file could not be decoded, please use UTF-8 encoding"
     INVALID_FILENAME = "Upload filename contains characters that cannot be used in storage."
+    DUPLICATE_FILE_FOR_PROJECT = "File '{file_name}' has already been uploaded for the selected property project."
     UPLOAD_PROCESSING_FAILED = "CSV upload failed for '{file_name}'"
     UPLOAD_SUCCESS = "CSV upload processed successfully"
 
@@ -78,6 +79,8 @@ class CustomerMessages:
     PRIMARY_PHONE_REQUIRED = "Primary phone is required"
     INVALID_PHONE = "Invalid Primary phone number. Expected format: 91 followed by 10 digits (e.g., 919876543210)"
     INVALID_SECONDARY_PHONE = "Invalid Secondary phone number"
+    INVALID_EMAIL = "Email '{email}' is not a valid email address"
+    INVALID_GENDER = "Gender '{value}' is not a valid gender"
     DUPLICATE_PHONE = "Primary phone '{phone}' already exists"
     CUSTOMER_CHANGED_DURING_IMPORT = "Customer changed while this row was being imported. Try reprocessing the row."
     CUSTOMER_CREATE_FAILED = "Failed to create customer for phone '{phone}'"
@@ -111,6 +114,7 @@ class BatchMessages:
     )
     BATCH_UPDATE_FAILED = "Failed to update calling batch '{batch_name}'"
     BATCH_UPDATED = "Calling batch updated successfully"
+    BATCH_DELETE_DRAFT_ONLY = "Only a Draft batch can be deleted."
     BATCH_DELETE_FAILED = "Failed to delete calling batch id={batch_id}"
     BATCH_DELETED = "Calling batch deleted successfully"
     BATCH_FETCHED = "Calling batch fetched successfully"

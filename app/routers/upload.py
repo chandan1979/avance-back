@@ -23,7 +23,8 @@ router = APIRouter(prefix="/upload", tags=["Upload"])
     description=(
         "Accepts a CSV or Excel file. Each upload creates a batch, and valid rows "
         "link new or existing customers to leads with status NEW. Invalid rows are saved to customer_details_error, and "
-        "every error row is returned in error_records."
+        "every error row is returned in error_records. The same filename cannot "
+        "be uploaded more than once for the same property project."
     ),
 )
 async def upload_customers(
@@ -50,10 +51,12 @@ async def upload_customers(
     )
 
     logger.info(
-        "API upload-customers succeeded batch_id=%s rows=%d imported=%d errors=%d",
+        "API upload-customers succeeded batch_id=%s rows=%d imported=%d "
+        "skipped_duplicates=%d errors=%d",
         result.batch.batch_id,
         result.summary.total_rows,
         result.summary.imported,
+        result.summary.skipped_duplicates,
         result.summary.errors,
     )
     return success_response(

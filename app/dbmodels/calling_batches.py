@@ -33,6 +33,9 @@ class CallingBatch(Base, TimestampMixin):
     total_records: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     valid_records: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     error_records: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    skipped_records: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
     status_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("lookup_values.lookup_id"), nullable=False, index=True
     )

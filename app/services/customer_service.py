@@ -25,9 +25,12 @@ from app.dbmodels.customer_details_error import CustomerDetailError
 from app.schemas.customer import (
     CustomerCreate,
     CustomerErrorResponse,
+    CustomerResolutionResult,
     CustomerResponse,
 )
 from app.utils.duplicates import duplicate_exists
+from app.utils.constants import LookupConstants
+from app.utils.crud import resolve_lookup_id_by_id
 from app.utils.logger import get_logger
 from app.utils.messages import CustomerMessages
 from app.utils.pagination import PaginatedResult
@@ -166,10 +169,11 @@ class CustomerService:
 
     async def get_or_create_customer(
         self, payload: CustomerCreate, actor_user_id: Optional[int] = None
-    ) -> CustomerResponse:
-        """Return the active customer for this primary phone, or insert one.
+    ) -> CustomerResolutionResult:
+        """Resolve the active customer for this primary phone, or insert one.
 
-        Reused customers keep their stored details. The caller owns the transaction.
+        Reused customers keep their stored details. The result explicitly reports
+        whether the customer was created or reused. The caller owns the transaction.
         """
         first_name = clean_str(payload.first_name)
         if not first_name:
@@ -185,15 +189,48 @@ class CustomerService:
                 CustomerMessages.INVALID_PHONE.format(phone=raw_phone)
             )
 
+        secondary_phone = None
+        raw_secondary_phone = clean_str(payload.secondary_phone)
+        if raw_secondary_phone:
+            secondary_phone = normalize_phone(raw_secondary_phone)
+            if not secondary_phone:
+                raise ValueError(CustomerMessages.INVALID_SECONDARY_PHONE)
+
+        email = None
+        raw_email = clean_str(payload.email)
+        if raw_email:
+            email = normalize_email(raw_email)
+            if not email:
+                raise ValueError(
+                    CustomerMessages.INVALID_EMAIL.format(email=raw_email)
+                )
+
+        gender_id = payload.gender_id
+        if gender_id is not None:
+            try:
+                gender_id = await resolve_lookup_id_by_id(
+                    self.db, LookupConstants.GENDER, gender_id
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    CustomerMessages.INVALID_GENDER.format(value=payload.gender_id)
+                ) from exc
+
         customer = await self._find_by_primary_phone(phone)
         if customer is not None:
-            return CustomerResponse.model_validate(customer)
+            return CustomerResolutionResult(
+                customer=CustomerResponse.model_validate(customer),
+                action="REUSED",
+            )
 
         if await is_duplicate_phone(self.db, phone):
             # A matching primary phone may have been committed since the first read.
             customer = await self._find_by_primary_phone(phone)
             if customer is not None:
-                return CustomerResponse.model_validate(customer)
+                return CustomerResolutionResult(
+                    customer=CustomerResponse.model_validate(customer),
+                    action="REUSED",
+                )
             raise ValueError(CustomerMessages.DUPLICATE_PHONE.format(phone=phone))
 
         statement = insert(CustomerDetail).values(
@@ -202,12 +239,12 @@ class CustomerService:
             middle_name=clean_str(payload.middle_name),
             last_name=clean_str(payload.last_name),
             date_of_birth=payload.date_of_birth,
-            gender_id=payload.gender_id,
+            gender_id=gender_id,
             pan_number=clean_str(payload.pan_number),
             aadhaar_last4=clean_str(payload.aadhaar_last4),
             primary_phone=phone,
-            secondary_phone=normalize_phone(payload.secondary_phone),
-            email=clean_str(payload.email),
+            secondary_phone=secondary_phone,
+            email=email,
             primary_address=clean_str(payload.primary_address),
             secondary_address=clean_str(payload.secondary_address),
             occupation=clean_str(payload.occupation),
@@ -221,7 +258,10 @@ class CustomerService:
             customer = await self._find_by_primary_phone(phone)
             if customer is None:
                 raise ValueError(CustomerMessages.CUSTOMER_CHANGED_DURING_IMPORT)
-            return CustomerResponse.model_validate(customer)
+            return CustomerResolutionResult(
+                customer=CustomerResponse.model_validate(customer),
+                action="REUSED",
+            )
 
         logger.info(
             "Customer created customer_detail_id=%s customer_id=%s batch_id=%s",
@@ -229,7 +269,10 @@ class CustomerService:
             customer.customer_id,
             customer.batch_id,
         )
-        return CustomerResponse.model_validate(customer)
+        return CustomerResolutionResult(
+            customer=CustomerResponse.model_validate(customer),
+            action="CREATED",
+        )
 
     async def create_customer_error(
         self,

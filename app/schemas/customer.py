@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -62,6 +62,13 @@ class CustomerResponse(BaseModel):
     )
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CustomerResolutionResult(BaseModel):
+    """Customer returned by create-or-reuse processing and how it was resolved."""
+
+    customer: CustomerResponse
+    action: Literal["CREATED", "REUSED"]
 
 
 class ListAllCustomersRequest(BasicPaginationParams):

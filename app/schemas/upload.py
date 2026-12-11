@@ -23,6 +23,7 @@ class UploadSummary(BaseModel):
     total_rows: int = 0
     imported: int = 0
     leads_created: int = 0
+    skipped_duplicates: int = 0
     errors: int = 0
 
 

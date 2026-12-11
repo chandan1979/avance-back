@@ -8,7 +8,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, time
 from typing import Any, Optional
 
-from sqlalchemy import func, or_, select
+from fastapi import HTTPException, status
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -258,25 +259,139 @@ class CallingBatchService:
         payload: DeleteCallingBatchRequest,
         actor_user_id: Optional[int] = None,
     ) -> dict:
-        """Soft delete a calling batch."""
-        batch = await self._get_active_batch(payload.batch_id)
+        """Soft delete a Draft batch and records owned only by that batch."""
+        batch = await self._get_active_batch(payload.batch_id, for_update=True)
+        if batch.status is None or batch.status.code != "DRAFT":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=BatchMessages.BATCH_DELETE_DRAFT_ONLY,
+            )
 
-        batch.deleted_at = datetime.now(UTC)
+        deleted_at = datetime.now(UTC)
+
+        # Customer rows are global and may be reused by later batches. Only a
+        # customer created by this batch with no active lead outside this batch
+        # is owned exclusively by the batch and can be soft deleted with it.
+        customer_id_result = await self.db.execute(
+            select(Lead.customer_id)
+            .join(CustomerDetail, CustomerDetail.customer_id == Lead.customer_id)
+            .where(
+                Lead.calling_batch_id == batch.batch_id,
+                Lead.deleted_at.is_(None),
+                CustomerDetail.deleted_at.is_(None),
+            )
+            .distinct()
+        )
+        batch_customer_ids = set(customer_id_result.scalars().all())
+
+        deletable_customer_ids: list[str] = []
+        if batch_customer_ids:
+            external_active_lead = exists(
+                select(Lead.lead_id).where(
+                    Lead.customer_id == CustomerDetail.customer_id,
+                    Lead.deleted_at.is_(None),
+                    or_(
+                        Lead.calling_batch_id != batch.batch_id,
+                        Lead.calling_batch_id.is_(None),
+                    ),
+                )
+            )
+            deletable_result = await self.db.execute(
+                select(CustomerDetail.customer_id)
+                .where(
+                    CustomerDetail.customer_id.in_(batch_customer_ids),
+                    CustomerDetail.batch_id == batch.batch_id,
+                    CustomerDetail.deleted_at.is_(None),
+                    ~external_active_lead,
+                )
+                .with_for_update()
+            )
+            deletable_customer_ids = list(deletable_result.scalars().all())
+
+        lead_result = await self.db.execute(
+            update(Lead)
+            .where(
+                Lead.calling_batch_id == batch.batch_id,
+                Lead.deleted_at.is_(None),
+            )
+            .values(
+                deleted_at=deleted_at,
+                deleted_by=actor_user_id,
+                updated_by=actor_user_id,
+                updated_at=deleted_at,
+            )
+        )
+        error_result = await self.db.execute(
+            update(CustomerDetailError)
+            .where(
+                CustomerDetailError.batch_id == batch.batch_id,
+                CustomerDetailError.deleted_at.is_(None),
+            )
+            .values(
+                deleted_at=deleted_at,
+                deleted_by=actor_user_id,
+                updated_by=actor_user_id,
+                updated_at=deleted_at,
+            )
+        )
+
+        deleted_customers = 0
+        if deletable_customer_ids:
+            customer_result = await self.db.execute(
+                update(CustomerDetail)
+                .where(
+                    CustomerDetail.customer_id.in_(deletable_customer_ids),
+                    CustomerDetail.deleted_at.is_(None),
+                )
+                .values(
+                    deleted_at=deleted_at,
+                    deleted_by=actor_user_id,
+                    updated_by=actor_user_id,
+                    updated_at=deleted_at,
+                )
+            )
+            deleted_customers = customer_result.rowcount or 0
+
+        batch.deleted_at = deleted_at
         batch.deleted_by = actor_user_id
         batch.updated_by = actor_user_id
+        batch.updated_at = deleted_at
 
         await self.db.flush()
-        await self.db.refresh(batch)
+
+        deleted_leads = lead_result.rowcount or 0
+        deleted_errors = error_result.rowcount or 0
+        preserved_shared_customers = len(batch_customer_ids) - len(
+            deletable_customer_ids
+        )
 
         await self._audit(
             BatchConstants.AUDIT_ACTION_DELETE,
             batch.batch_id,
             actor_user_id,
-            f"Calling batch {batch.batch_name} (id={batch.batch_id}) soft deleted",
+            f"Calling batch {batch.batch_name} (id={batch.batch_id}) soft deleted: "
+            f"leads={deleted_leads}, customers={deleted_customers}, "
+            f"shared_customers_preserved={preserved_shared_customers}, "
+            f"errors={deleted_errors}",
         )
 
-        logger.info("Calling batch soft deleted batch_id=%s", batch.batch_id)
-        return {"batch_id": batch.batch_id}
+        logger.info(
+            "Calling batch soft deleted batch_id=%s leads=%s customers=%s "
+            "shared_customers=%s errors=%s",
+            batch.batch_id,
+            deleted_leads,
+            deleted_customers,
+            preserved_shared_customers,
+            deleted_errors,
+        )
+        return {
+            "batch_id": batch.batch_id,
+            "previous_status": "DRAFT",
+            "deleted_leads": deleted_leads,
+            "deleted_customers": deleted_customers,
+            "preserved_shared_customers": preserved_shared_customers,
+            "deleted_error_records": deleted_errors,
+        }
 
     # ------------------------------------------------------------------
     # Get by name
@@ -432,12 +547,21 @@ class CallingBatchService:
 
         # Serialize repairs in a batch so duplicate checks and counters stay in sync.
         batch = await self._get_active_batch(payload.batch_id, for_update=True)
+        original_batch_status = batch.status.code if batch.status else None
+        original_total_records = int(batch.total_records or 0)
+        original_valid_records = int(batch.valid_records or 0)
+        original_error_records = int(batch.error_records or 0)
+        original_skipped_records = int(batch.skipped_records or 0)
 
         # Verify error record exists and belongs to batch
-        error_query = select(CustomerDetailError).where(
-            CustomerDetailError.customer_error_detail_id == payload.error_id,
-            CustomerDetailError.batch_id == payload.batch_id,
-            CustomerDetailError.deleted_at.is_(None),
+        error_query = (
+            select(CustomerDetailError)
+            .where(
+                CustomerDetailError.customer_error_detail_id == payload.error_id,
+                CustomerDetailError.batch_id == payload.batch_id,
+                CustomerDetailError.deleted_at.is_(None),
+            )
+            .with_for_update()
         )
         error_result = await self.db.execute(error_query)
         error_record = error_result.scalars().first()
@@ -464,9 +588,10 @@ class CallingBatchService:
                 occupation=payload.occupation,
             )
 
-            customer = await customer_service.get_or_create_customer(
+            customer_result = await customer_service.get_or_create_customer(
                 customer_payload, actor_user_id=actor_user_id
             )
+            customer = customer_result.customer
 
             # Create lead with NEW status
             lead = await lead_service.create_lead(
@@ -483,11 +608,13 @@ class CallingBatchService:
 
             # Keep the batch counters in sync: one error row became valid,
             # total is unchanged.
-            valid_before = batch.valid_records or 0
+            valid_before = original_valid_records
             batch.valid_records = valid_before + 1
-            batch.error_records = max((batch.error_records or 0) - 1, 0)
-            if valid_before == 0 and batch.status and batch.status.code == "STOPPED":
+            batch.error_records = max(original_error_records - 1, 0)
+            batch_status = original_batch_status
+            if valid_before == 0 and original_batch_status == "STOPPED":
                 batch.status_id = await self._resolve_draft_status_id()
+                batch_status = "DRAFT"
 
             await self._audit(
                 BatchConstants.AUDIT_ACTION_LIST_RECORDS,
@@ -507,9 +634,17 @@ class CallingBatchService:
 
             return ReprocessErrorResponse(
                 error_id=payload.error_id,
+                batch_id=payload.batch_id,
                 status="success",
                 customer_id=customer.customer_id,
+                customer_action=customer_result.action,
+                duplicate_customer=customer_result.action == "REUSED",
                 lead_id=lead.lead_id,
+                batch_status=batch_status,
+                total_records=original_total_records,
+                valid_records=int(batch.valid_records or 0),
+                error_records=int(batch.error_records or 0),
+                skipped_records=original_skipped_records,
                 error_message=None,
             )
 
@@ -523,8 +658,16 @@ class CallingBatchService:
             )
             return ReprocessErrorResponse(
                 error_id=payload.error_id,
+                batch_id=payload.batch_id,
                 status="failed",
                 customer_id=None,
+                customer_action=None,
+                duplicate_customer=False,
                 lead_id=None,
+                batch_status=original_batch_status,
+                total_records=original_total_records,
+                valid_records=original_valid_records,
+                error_records=original_error_records,
+                skipped_records=original_skipped_records,
                 error_message=str(exc),
             )

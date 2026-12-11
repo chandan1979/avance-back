@@ -59,7 +59,7 @@ async def update_calling_batch(
     response_model=dict,
     status_code=status.HTTP_200_OK,
     operation_id="delete-calling-batch",
-    summary="Delete a calling batch",
+    summary="Delete a Draft calling batch and its exclusively owned records",
 )
 async def delete_calling_batch(
     payload: DeleteCallingBatchRequest,

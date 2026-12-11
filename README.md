@@ -309,9 +309,10 @@ Lookup request:
 
 Accepts a CSV or Excel file as multipart form data. Send an optional `property_project_id` from the active property project list to assign it to the new batch.
 
-- Each submission, including a repeat upload of the same filename, creates its own batch and stores its source in a separate batch directory. A batch with valid leads starts in `DRAFT`. An upload containing only rejected rows is saved as `STOPPED` for review.
-- A matching normalized primary phone reuses the existing customer record. The upload leaves that customer's saved details intact and creates a `NEW` lead in the new batch.
-- Each batch accepts one lead per customer. Invalid rows and repeated customers within the same batch are saved to `customer_details_error` and returned in the upload response.
+- Each accepted submission creates its own batch and stores its source in a separate batch directory. The same filename, compared case-insensitively, cannot be uploaded twice for the same active property project; the same filename remains valid for a different project. A batch with valid leads starts in `DRAFT`. An upload containing only rejected rows is saved as `STOPPED` for review.
+- A matching normalized primary phone reuses the existing customer record and leaves its saved details intact. A `NEW` lead is created unless the customer already has an active lead for the selected property project.
+- If that customer already has an active lead in any batch for the selected property project, the row is skipped rather than saved as an error. The upload summary reports these rows as `skipped_duplicates`, and the batch stores the count in `skipped_records`.
+- Each batch accepts one lead per customer. With a selected project, repeated customers are counted as skipped duplicates; without a selected project, a repeated customer within the same batch is saved to `customer_details_error`. Other invalid rows are always saved to the error table and returned in the upload response.
 
 ### Leads
 
@@ -369,6 +370,8 @@ Use `status_code` as the lead's display label. For machine-readable lead status,
 | `POST` | `/calling-batches/reprocess-error-record` | Admin |
 
 Batch details include the project ID, code, name, and `property_project_locked`. Edit the project only when `status_code` is `DRAFT` and `property_project_locked` is false. The update API accepts `property_project_id` and the `READY` status together in one request for a Draft batch. Once the batch reaches Ready, moving it back to Draft does not unlock the project. The batch list API accepts `property_project_id` as an exact-match filter.
+
+Only a `DRAFT` batch can be deleted; other statuses return `409 Conflict`. Deletion soft-deletes the batch, its active leads, and its unresolved error rows in one transaction. A customer created by that batch is also soft-deleted only when it has no active lead outside the batch. Reused and otherwise shared customers are preserved.
 
 Batch records are listed through the batch's leads, so customers reused from another batch appear in both. Reprocessing a rejected row follows the same customer and lead rules. A successful repair removes the error from the batch's active errors, updates its counters, and returns an all-error batch to `DRAFT` when it gains its first valid lead.
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.functional_serializers import field_serializer
@@ -111,12 +111,20 @@ class ReprocessErrorRecordRequest(BaseModel):
 
 
 class ReprocessErrorResponse(BaseModel):
-    """Response for error record reprocessing."""
+    """Complete result of attempting to reprocess one rejected batch row."""
 
     error_id: int
-    status: str  # "success" or "failed"
+    batch_id: int
+    status: Literal["success", "failed"]
     customer_id: Optional[str] = None
+    customer_action: Optional[Literal["CREATED", "REUSED"]] = None
+    duplicate_customer: bool = False
     lead_id: Optional[int] = None
+    batch_status: Optional[str] = None
+    total_records: int = 0
+    valid_records: int = 0
+    error_records: int = 0
+    skipped_records: int = 0
     error_message: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -163,6 +171,7 @@ class CallingBatchResponse(BaseModel):
     total_records: Optional[int] = None
     valid_records: Optional[int] = None
     error_records: Optional[int] = None
+    skipped_records: int = 0
     status_id: int
     status_code: Optional[str] = Field(
         default=None, description="Resolved BATCH_STATUS lookup code (e.g. DRAFT)"
