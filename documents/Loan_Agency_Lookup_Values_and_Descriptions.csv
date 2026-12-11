@@ -1,0 +1,56 @@
+﻿lookup_type,code,name,description
+USER_ROLE,ADMIN,Admin,"Manages users, calling batches, system configuration, and overall loan agency operations."
+USER_ROLE,AGENT,Agent,"Handles interested leads, customer follow-ups, loan applications, and document collection."
+LEAD_STATUS,NEW,New,Lead has been imported or created and is awaiting processing.
+LEAD_STATUS,CALLING,Calling,Lead is currently in the automated or manual calling workflow.
+LEAD_STATUS,INTERESTED,Interested,Customer has expressed interest in the requested loan.
+LEAD_STATUS,NOT_INTERESTED,Not Interested,Customer has declined the loan offer or expressed no interest.
+LEAD_STATUS,NO_RESPONSE,No Response,Customer has not responded after the applicable calling attempts.
+LEAD_STATUS,AGENT_FOLLOWUP,Agent Followup,Lead requires follow-up by a human agent.
+LEAD_STATUS,APPLICATION_CREATED,Application Created,A loan application has been created from the lead.
+LEAD_STATUS,CLOSED,Closed,Lead processing has ended and no further lead action is currently required.
+CALL_TYPE,AI,Ai,Call handled by an AI-based automated calling system.
+CALL_TYPE,AGENT,Agent,Call handled by a human loan agency agent.
+CALL_STATUS,ANSWERED,Answered,Customer answered the call.
+CALL_STATUS,NO_ANSWER,No Answer,"Call was attempted, but the customer did not answer."
+CALL_STATUS,BUSY,Busy,Customer's line was busy or unavailable.
+CALL_STATUS,FAILED,Failed,Call could not be completed because of a technical or telephony failure.
+CALL_STATUS,COMPLETED,Completed,Call session has finished processing.
+CALL_OUTCOME,INTERESTED,Interested,Customer expressed interest in a loan.
+CALL_OUTCOME,NOT_INTERESTED,Not Interested,Customer declined the loan offer.
+CALL_OUTCOME,CALLBACK,Callback,Customer requested that the agency call again later.
+CALL_OUTCOME,WRONG_NUMBER,Wrong Number,The dialed number does not belong to the intended customer.
+CALL_OUTCOME,UNCLEAR,Unclear,Customer response could not be confidently classified.
+LOAN_TYPE,PERSONAL,Personal,Loan intended for personal expenses and individual financial needs.
+LOAN_TYPE,HOME,Home,"Loan intended for home purchase, construction, or related housing needs."
+LOAN_TYPE,GOLD,Gold,Loan secured against gold ornaments or other eligible gold assets.
+LOAN_TYPE,VEHICLE,Vehicle,Loan intended for purchasing a vehicle.
+LOAN_TYPE,BUSINESS,Business,"Loan intended for business operations, expansion, or working capital."
+LOAN_TYPE,EDUCATION,Education,Loan intended to cover education-related expenses.
+LOAN_TYPE,OTHER,Other,Loan category not covered by the predefined loan types.
+LOAN_STATUS,DRAFT,Draft,Application has been created but is not yet ready for submission.
+LOAN_STATUS,READY,Ready,Application is prepared and ready for submission to a bank.
+LOAN_STATUS,SUBMITTED,Submitted,Application has been submitted for loan processing.
+LOAN_STATUS,APPROVED,Approved,Loan application has been approved by the relevant lender.
+LOAN_STATUS,REJECTED,Rejected,Loan application has been rejected by the relevant lender.
+DOCUMENT_TYPE,PAN,Pan,PAN document provided for identity verification and financial checks.
+DOCUMENT_TYPE,AADHAAR,Aadhaar,"Aadhaar document provided for identity verification, subject to applicable requirements."
+DOCUMENT_TYPE,BANK_STATEMENT,Bank Statement,Bank statement provided for financial and repayment-capacity assessment.
+DOCUMENT_TYPE,SALARY_SLIP,Salary Slip,Salary slip provided as proof of income for eligible applicants.
+DOCUMENT_STATUS,PENDING,Pending,Document is expected but has not yet been received or processed.
+DOCUMENT_STATUS,RECEIVED,Received,Document has been uploaded or received and is awaiting verification.
+DOCUMENT_STATUS,VERIFIED,Verified,Document has been reviewed and accepted.
+DOCUMENT_STATUS,REJECTED,Rejected,Document has been reviewed and rejected because it does not meet requirements.
+BANK_SUBMISSION_STATUS,READY,Ready,Application is prepared for submission to the selected bank.
+BANK_SUBMISSION_STATUS,SUBMITTED,Submitted,Application has been submitted to the bank.
+BANK_SUBMISSION_STATUS,PROCESSING,Processing,Bank is reviewing or processing the application.
+BANK_SUBMISSION_STATUS,APPROVED,Approved,Bank has approved the application.
+BANK_SUBMISSION_STATUS,REJECTED,Rejected,Bank has rejected the application.
+GENDER,MALE,Male,Male gender selection.
+GENDER,FEMALE,Female,Female gender selection.
+GENDER,OTHER,Other,Gender selection other than male or female.
+BATCH_STATUS,DRAFT,Draft,Calling batch has been created but is not ready to run.
+BATCH_STATUS,READY,Ready,Calling batch is configured and ready to start.
+BATCH_STATUS,RUNNING,Running,Calling batch is actively processing leads.
+BATCH_STATUS,COMPLETED,Completed,Calling batch has finished processing.
+BATCH_STATUS,STOPPED,Stopped,Calling batch has been stopped before or during completion.

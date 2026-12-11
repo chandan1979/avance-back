@@ -1,0 +1,25 @@
+Conference Booking System - Support Request Received
+
+Dear Support Team,
+
+A new support request has been submitted by {{ user_name }} ({{ from_email }}). Please review the details below and respond to {{ user_name }} at your earliest convenience.
+
+REQUEST DETAILS:
+- Subject: {{ subject }}
+- From: {{ from_email }}
+- To: {{ to_email }}
+
+DESCRIPTION:
+{{ description }}
+
+REPLY INSTRUCTIONS:
+Please reply directly to {{ from_email }} to assist {{ user_name }}.
+
+If there are any attachments included, please review them and take appropriate action.
+
+---
+This is an automated message from Conference Booking System.
+Please do not reply to this email.
+
+Conference Booking System
+(c) {{ current_year }} All rights reserved.
