@@ -12,6 +12,7 @@ from app.schemas.calling_batch import (
     GetBatchRecordsByNameRequest,
     GetCallingBatchByIdRequest,
     GetCallingBatchByNameRequest,
+    ListBatchErrorRecordsRequest,
     ListBatchesRequest,
     ReprocessErrorRecordRequest,
     ReprocessErrorResponse,
@@ -215,6 +216,45 @@ async def get_batch_records_by_name(
     return success_response(
         message=BatchMessages.BATCH_RECORDS_FETCHED,
         data=result,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@router.post(
+    "/list-error-records",
+    response_model=dict,
+    status_code=status.HTTP_200_OK,
+    operation_id="list-error-records",
+    summary="List unresolved error records for a calling batch",
+)
+async def list_error_records(
+    payload: ListBatchErrorRecordsRequest,
+    service: CallingBatchService = Depends(get_calling_batch_service),
+    current_user=Depends(get_current_admin_user),
+) -> JSONResponse:
+    logger.info(
+        "API list-error-records batch_id=%s page=%s limit=%s actor_user_id=%s",
+        payload.batch_id,
+        payload.page,
+        payload.limit,
+        current_user.user_id,
+    )
+    items, total_count = await service.list_error_records(payload)
+    data = PaginatedResult.paginate_response(
+        items=[item.model_dump(mode="json") for item in items],
+        total_count=total_count,
+        page=payload.page,
+        limit=payload.limit,
+    )
+    logger.info(
+        "API list-error-records done batch_id=%s count=%d total=%d",
+        payload.batch_id,
+        len(items),
+        total_count,
+    )
+    return success_response(
+        message=BatchMessages.BATCH_ERROR_RECORDS_FETCHED,
+        data=data,
         status_code=status.HTTP_200_OK,
     )
 

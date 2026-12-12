@@ -18,12 +18,14 @@ from app.dbmodels.customer_details import CustomerDetail
 from app.dbmodels.customer_details_error import CustomerDetailError
 from app.dbmodels.leads import Lead
 from app.schemas.calling_batch import (
+    BatchErrorRecordResponse,
     CallingBatchNameResponse,
     CallingBatchResponse,
     DeleteCallingBatchRequest,
     GetBatchRecordsByNameRequest,
     GetCallingBatchByIdRequest,
     GetCallingBatchByNameRequest,
+    ListBatchErrorRecordsRequest,
     ListBatchesRequest,
     ReprocessErrorRecordRequest,
     ReprocessErrorResponse,
@@ -527,6 +529,42 @@ class CallingBatchService:
         return {"customers": customer_items, "errors": error_items, "total_customers": customer_count, "total_errors": error_count}, total_count
 
     # ------------------------------------------------------------------
+    # List unresolved error records for a batch (paginated)
+    # ------------------------------------------------------------------
+    async def list_error_records(
+        self, payload: ListBatchErrorRecordsRequest
+    ) -> tuple[list[BatchErrorRecordResponse], int]:
+        """List active CSV error rows in their original row/error order."""
+        try:
+            await self._get_active_batch(payload.batch_id)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=BatchMessages.BATCH_NOT_FOUND,
+            ) from exc
+
+        query = select(CustomerDetailError).where(
+            CustomerDetailError.batch_id == payload.batch_id,
+            CustomerDetailError.deleted_at.is_(None),
+        )
+        total_count = await PaginatedResult.get_total_count(self.db, query)
+        result = await self.db.execute(
+            PaginatedResult.apply_pagination(
+                query.order_by(
+                    CustomerDetailError.row_number.asc().nullslast(),
+                    CustomerDetailError.customer_error_detail_id.asc(),
+                ),
+                payload.page,
+                payload.limit,
+            )
+        )
+        items = [
+            BatchErrorRecordResponse.model_validate(row)
+            for row in result.scalars().all()
+        ]
+        return items, total_count
+
+    # ------------------------------------------------------------------
     # Reprocess error record (single)
     # ------------------------------------------------------------------
     async def reprocess_error_record(
@@ -603,14 +641,19 @@ class CallingBatchService:
             )
 
             # Soft delete the error record since it's now reprocessed
-            error_record.deleted_at = datetime.now(UTC)
+            resolved_at = datetime.now(UTC)
+            error_record.deleted_at = resolved_at
             error_record.deleted_by = actor_user_id
+            error_record.updated_at = resolved_at
+            error_record.updated_by = actor_user_id
 
             # Keep the batch counters in sync: one error row became valid,
             # total is unchanged.
             valid_before = original_valid_records
             batch.valid_records = valid_before + 1
             batch.error_records = max(original_error_records - 1, 0)
+            batch.updated_at = resolved_at
+            batch.updated_by = actor_user_id
             batch_status = original_batch_status
             if valid_before == 0 and original_batch_status == "STOPPED":
                 batch.status_id = await self._resolve_draft_status_id()

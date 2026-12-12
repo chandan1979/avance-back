@@ -121,6 +121,7 @@ class BatchMessages:
     BATCHES_LISTED = "Calling batches listed successfully"
     BATCH_NAMES_LISTED = "Calling batch names listed successfully"
     BATCH_RECORDS_FETCHED = "Calling batch records fetched successfully"
+    BATCH_ERROR_RECORDS_FETCHED = "Batch error records fetched successfully"
     BATCH_NAME_EXISTS = "Calling batch name '{batch_name}' already exists"
     BATCH_NAME_AVAILABLE = "Calling batch name '{batch_name}' is available"
     BATCH_ERROR_REPROCESS_STARTED = "Error records reprocess started for batch {batch_id}"

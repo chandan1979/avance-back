@@ -367,6 +367,7 @@ Use `status_code` as the lead's display label. For machine-readable lead status,
 | `POST` | `/calling-batches/list-calling-batch` | Admin |
 | `POST` | `/calling-batches/list-calling-batch-names` | Admin |
 | `POST` | `/calling-batches/get-batch-records-by-name` | Admin |
+| `POST` | `/calling-batches/list-error-records` | Admin |
 | `POST` | `/calling-batches/reprocess-error-record` | Admin |
 
 Batch details include the project ID, code, name, and `property_project_locked`. Edit the project only when `status_code` is `DRAFT` and `property_project_locked` is false. The update API accepts `property_project_id` and the `READY` status together in one request for a Draft batch. Once the batch reaches Ready, moving it back to Draft does not unlock the project. The batch list API accepts `property_project_id` as an exact-match filter.

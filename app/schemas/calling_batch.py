@@ -85,6 +85,36 @@ class GetBatchRecordsByNameRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
 
 
+class ListBatchErrorRecordsRequest(BasicPaginationParams):
+    """Payload for listing unresolved CSV error rows for one batch."""
+
+    batch_id: int = Field(..., gt=0)
+
+
+class BatchErrorRecordResponse(BaseModel):
+    """An unresolved customer row rejected during a batch CSV import."""
+
+    customer_error_detail_id: int
+    batch_id: int
+    row_number: Optional[int] = None
+    first_name: str
+    middle_name: Optional[str] = None
+    last_name: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    gender_id: Optional[int] = None
+    pan_number: Optional[str] = None
+    aadhaar_last4: Optional[str] = None
+    primary_phone: str
+    secondary_phone: Optional[str] = None
+    email: Optional[str] = None
+    primary_address: Optional[str] = None
+    secondary_address: Optional[str] = None
+    occupation: Optional[str] = None
+    error_message: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ReprocessErrorRecordRequest(BaseModel):
     """Payload for ``POST /calling-batches/reprocess-error-record``.
 
